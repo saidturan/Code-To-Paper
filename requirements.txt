@@ -20,3 +20,6 @@ langchain-classic>=0.3.0
 streamlit>=1.30.0
 python-docx>=1.1.0
 pypdf>=4.0.0
+scikit-learn>=1.0.0
+
+sentence-transformers

@@ -307,6 +307,25 @@ def is_repo_already_indexed(persist_dir: Path | str) -> bool:
         return False
 
 
+def get_embeddings_model() -> Embeddings:
+    """
+    Dinamik Embedding Secici
+    .env dosyasindaki EMBEDDING_PROVIDER degerine gore (ollama/huggingface) embedding modelini dondurur.
+    Lazy loading yapilarak gereksiz importlar ve kilitlenmeler engellenir.
+    Varsayilan olarak huggingface (BAAI/bge-base-en-v1.5) dondurur.
+    """
+    load_dotenv()
+    provider = os.getenv("EMBEDDING_PROVIDER", "huggingface").strip().lower()
+    
+    if provider == "ollama":
+        from langchain_community.embeddings import OllamaEmbeddings
+        return OllamaEmbeddings(model="nomic-embed-text")
+    else:
+        # Fallback: Default to huggingface
+        from langchain_community.embeddings import HuggingFaceEmbeddings
+        return HuggingFaceEmbeddings(model_name="BAAI/bge-base-en-v1.5")
+
+
 def build_rag_stack_for_repo(
     repo_url: str,
     commit_hash: str,
@@ -321,26 +340,8 @@ def build_rag_stack_for_repo(
     icinde diske yazilir; sonraki oturum/cagriya hazir kalir (free-tier embed kotasini korur).
     """
     persist_dir, token = _resolve_repo_persist_dir(repo_url, commit_hash)
-    base_embeddings = build_gemini_embeddings(model=embedding_model)
-    # Free tier: cok sayida child = cok embed; istekleri seyrelt
-    if os.getenv("GEMINI_EMBED_NO_THROTTLE", "").strip().lower() in {"1", "true", "yes"}:
-        embeddings = base_embeddings
-    else:
-        raw_iv = os.getenv("GEMINI_EMBED_MIN_INTERVAL_S", str(_DEFAULT_EMBED_MIN_INTERVAL_S)).strip()
-        try:
-            min_iv = float(raw_iv) if raw_iv else _DEFAULT_EMBED_MIN_INTERVAL_S
-        except ValueError:
-            min_iv = _DEFAULT_EMBED_MIN_INTERVAL_S
-        raw_bs = os.getenv("GEMINI_EMBED_BATCH_SIZE", str(_DEFAULT_EMBED_BATCH_SIZE)).strip()
-        try:
-            bs = int(raw_bs) if raw_bs else _DEFAULT_EMBED_BATCH_SIZE
-        except ValueError:
-            bs = _DEFAULT_EMBED_BATCH_SIZE
-        embeddings = ThrottledGeminiEmbeddings(
-            base_embeddings,
-            min_interval_s=min_iv,
-            batch_size=bs,
-        )
+    embeddings = get_embeddings_model()
+    
     docstore_dir = persist_dir / "docstore"
     docstore_dir.mkdir(parents=True, exist_ok=True)
     return build_parent_child_retriever(
